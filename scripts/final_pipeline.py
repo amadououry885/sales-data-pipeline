@@ -29,6 +29,18 @@ df = df.with_columns(
 # STEP 4 — save analytics dataset
 df.write_parquet("data/sales_clean.parquet")
 
+# add discount flag for orders with unit price less than 2
+df["DiscountFlag"] = df["UnitPrice"] < 2
+
+
+# create customer total revenue
+customer_revenue = df.groupby("CustomerID")["Revenue"].transform("sum")
+
+# classify customer tier
+df["CustomerTier"] = "Low"
+df.loc[customer_revenue > 1000, "CustomerTier"] = "Medium"
+df.loc[customer_revenue > 5000, "CustomerTier"] = "High"
+
 print("✅ Clean parquet dataset saved")
 
 # STEP 5 — quick KPI query using DuckDB
