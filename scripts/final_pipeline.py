@@ -1,19 +1,28 @@
 import polars as pl
 import duckdb
 
-# STEP 1 — load raw data
+# =========================
+# STEP 1 — LOAD RAW DATA
+# =========================
 df = pl.read_csv(
     "data/online_retail.csv",
     schema_overrides={"InvoiceNo": pl.Utf8}
 )
 
-# STEP 2 — cleaning
-df = df.drop_nulls(subset=["CustomerID"])
-df = df.unique()
-df = df.filter(pl.col("Quantity") > 0)
-df = df.filter(pl.col("UnitPrice") > 0)
+# =========================
+# STEP 2 — CLEANING
+# =========================
+df = (
+    df
+    .drop_nulls(subset=["CustomerID"])
+    .unique()
+    .filter(pl.col("Quantity") > 0)
+    .filter(pl.col("UnitPrice") > 0)
+)
 
-# STEP 3 — feature engineering
+# =========================
+# STEP 3 — FEATURE ENGINEERING
+# =========================
 df = df.with_columns(
     (pl.col("Quantity") * pl.col("UnitPrice")).alias("Revenue")
 )
@@ -26,24 +35,41 @@ df = df.with_columns(
     pl.col("InvoiceDate").dt.strftime("%Y-%m").alias("YearMonth")
 )
 
-# STEP 4 — save analytics dataset
+# ⭐ Discount flag (Polars correct way)
+df = df.with_columns(
+    (pl.col("UnitPrice") < 2).alias("DiscountFlag")
+)
+
+# ⭐ Customer total revenue aggregation
+customer_rev = (
+    df
+    .group_by("CustomerID")
+    .agg(pl.col("Revenue").sum().alias("CustomerTotalRevenue"))
+)
+
+# ⭐ Join back to main dataset
+df = df.join(customer_rev, on="CustomerID")
+
+# ⭐ Customer tier segmentation
+df = df.with_columns(
+    pl.when(pl.col("CustomerTotalRevenue") > 5000)
+      .then(pl.lit("High"))
+      .when(pl.col("CustomerTotalRevenue") > 1000)
+      .then(pl.lit("Medium"))
+      .otherwise(pl.lit("Low"))
+      .alias("CustomerTier")
+)
+
+# =========================
+# STEP 4 — SAVE ANALYTICS DATASET
+# =========================
 df.write_parquet("data/sales_clean.parquet")
-
-# add discount flag for orders with unit price less than 2
-df["DiscountFlag"] = df["UnitPrice"] < 2
-
-
-# create customer total revenue
-customer_revenue = df.groupby("CustomerID")["Revenue"].transform("sum")
-
-# classify customer tier
-df["CustomerTier"] = "Low"
-df.loc[customer_revenue > 1000, "CustomerTier"] = "Medium"
-df.loc[customer_revenue > 5000, "CustomerTier"] = "High"
 
 print("✅ Clean parquet dataset saved")
 
-# STEP 5 — quick KPI query using DuckDB
+# =========================
+# STEP 5 — KPI QUERY USING DUCKDB
+# =========================
 result = duckdb.sql("""
 SELECT Country,
        SUM(Revenue) AS total_revenue
