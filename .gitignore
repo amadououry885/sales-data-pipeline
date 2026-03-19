@@ -1,0 +1,5 @@
+.venv/
+*.db
+*.parquet
+*.csv
+__pycache__/
